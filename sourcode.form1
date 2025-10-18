@@ -1,0 +1,201 @@
+using BUS;
+using DAL.data;
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace GUI
+{
+    public partial class Form1 : Form
+    {
+        Covid db = new Covid();
+
+        public Form1()
+        {
+            InitializeComponent();
+        }
+
+        private void Form1_Load(object sender, EventArgs e)
+        {
+            LoadDataGridView();      
+            LoadComboBoxTrangThai(); 
+            dataGridView1.CellClick += DataGridView1_CellClick;
+        }
+        private void LoadDataGridView()
+        {
+            var data = from dp in db.DiaPhuongs
+                       join tt in db.TrangThais on dp.MaTT equals tt.MaTT
+                       select new
+                       {
+                           MaDP = dp.MaDP,
+                           TenDP = dp.TenDP,
+                           SoCaNhiemMoi = dp.SoCaNhiemMoi,
+                           TrangThai = tt.TenTT,
+                           GhiChu = tt.GhiChu
+                       };
+
+            dataGridView1.DataSource = data.ToList();
+            dataGridView1.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        }
+
+        // dua du lieu len combo trang thai
+        private void LoadComboBoxTrangThai()
+        {
+            var listTrangThai = db.TrangThais.ToList();
+            comboBox1.DataSource = listTrangThai;
+            comboBox1.DisplayMember = "TenTT";
+            comboBox1.ValueMember = "MaTT";
+
+            comboBox1.DropDownStyle = ComboBoxStyle.DropDownList;
+
+            // Mặc định chọn phần tử đầu tiên (nếu có dữ liệu)
+            if (listTrangThai.Count > 0)
+                comboBox1.SelectedIndex = 0;
+        }
+
+        // bam vao dtgv se hien thi len textbox
+        private void DataGridView1_CellClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex >= 0)
+            {
+                DataGridViewRow row = dataGridView1.Rows[e.RowIndex];
+                txtMaDP.Text = row.Cells["MaDP"].Value.ToString();
+                txtTenDP.Text = row.Cells["TenDP"].Value.ToString();
+                txtSoCa.Text = row.Cells["SoCaNhiemMoi"].Value.ToString();
+                comboBox1.Text = row.Cells["TrangThai"].Value.ToString();
+            }
+        }
+
+        private void toolStripMenuItem1_Click(object sender, EventArgs e)
+        {
+
+        }
+
+        private void button1_Click(object sender, EventArgs e)
+        {
+            // ktra yeu cau nhap du tt
+            if (string.IsNullOrWhiteSpace(txtMaDP.Text) ||
+                string.IsNullOrWhiteSpace(txtTenDP.Text) ||
+                string.IsNullOrWhiteSpace(txtSoCa.Text))
+            {
+                MessageBox.Show("Vui lòng nhập đầy đủ thông tin!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // ktra do dai toi da la 3
+            if (txtMaDP.Text.Length != 3)
+            {
+                MessageBox.Show("Mã địa phương phải có đúng 3 ký tự!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            if (!int.TryParse(txtSoCa.Text, out int soCa) || soCa < 0)
+            {
+                MessageBox.Show("Số ca nhiễm phải là số nguyên ≥ 0!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            // check xem co trung diaphuong k
+
+            var exist = db.DiaPhuongs.Find(txtMaDP.Text);
+            if (exist != null)
+            {
+                MessageBox.Show("Mã địa phương đã tồn tại!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            // tao moi them vaao diaphuong
+            DiaPhuong dp = new DiaPhuong()
+            {
+                MaDP = txtMaDP.Text.Trim(),
+                TenDP = txtTenDP.Text.Trim(),
+                SoCaNhiemMoi = soCa,
+                MaTT = (int)comboBox1.SelectedValue
+            };
+
+            db.DiaPhuongs.Add(dp);
+            db.SaveChanges();
+
+            MessageBox.Show("Thêm mới thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            //update laij dtgv
+            LoadDataGridView();
+
+            // xoa vef mac dinh
+            ResetForm();
+        }
+        private void ResetForm()
+        {
+            txtMaDP.Clear();
+            txtTenDP.Clear();
+            txtSoCa.Clear();
+            comboBox1.SelectedIndex = 0;
+            txtMaDP.Focus();
+        }
+
+        private void button2_Click(object sender, EventArgs e)
+        {
+            string maDP = txtMaDP.Text.Trim();
+
+            // ktra ma diaphuong
+            var dp = db.DiaPhuongs.FirstOrDefault(x => x.MaDP == maDP);
+            if (dp == null)
+            {
+                MessageBox.Show("Không tìm thấy thông tin địa phương!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            //lay thong tin tt cu va moi
+            int maTTCu = dp.MaTT;
+            int maTTMoi = (int)comboBox1.SelectedValue;
+
+            var ttCu = db.TrangThais.FirstOrDefault(t => t.MaTT == maTTCu)?.TenTT;
+            var ttMoi = db.TrangThais.FirstOrDefault(t => t.MaTT == maTTMoi)?.TenTT;
+
+            //neu thay doi, hien yes or no
+            if (maTTCu != maTTMoi)
+            {
+                DialogResult result = MessageBox.Show(
+                    $"Địa phương có sự thay đổi về trạng thái từ '{ttCu}' → '{ttMoi}'.\nBạn có muốn tiếp tục không?",
+                    "Xác nhận thay đổi",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (result == DialogResult.No)
+                {
+                    return; // dung, k cap nhat
+                }
+            }
+
+            // update thong tin
+            if (string.IsNullOrWhiteSpace(txtTenDP.Text) || string.IsNullOrWhiteSpace(txtSoCa.Text))
+            {
+                MessageBox.Show("Vui lòng nhập đầy đủ thông tin!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!int.TryParse(txtSoCa.Text, out int soCa) || soCa < 0)
+            {
+                MessageBox.Show("Số ca nhiễm phải là số ≥ 0!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            dp.TenDP = txtTenDP.Text.Trim();
+            dp.SoCaNhiemMoi = soCa;
+            dp.MaTT = maTTMoi;
+
+            db.SaveChanges();
+            MessageBox.Show("Cập nhật thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            LoadDataGridView();
+            ResetForm();
+        }
+    }
+    }
+
+
